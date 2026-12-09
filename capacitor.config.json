@@ -1,0 +1,8 @@
+{
+  "appId": "com.kedaizio.pos",
+  "appName": "Kedai Zio POS",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
