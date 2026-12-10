@@ -1316,29 +1316,78 @@ function openModalBarang(kode) {
 }
 
 function submitBarang() {
+  const kodeAsli = document.getElementById('f_kode_asli').value.trim();
+  const kode = document.getElementById('f_kode').value.trim();
+  const nama = document.getElementById('f_nama').value.trim();
+  if (!kode || !nama) {
+    return Swal.fire('Data Kurang', 'Kode Barcode dan Nama Barang wajib diisi.', 'warning');
+  }
   const item = {
-    kode_asli: document.getElementById('f_kode_asli').value.trim(),
-    kode_barcode: document.getElementById('f_kode').value.trim(),
-    nama_barang: document.getElementById('f_nama').value,
-    kategori: document.getElementById('f_kat').value,
-    satuan: document.getElementById('f_sat').value,
-    harga_beli: document.getElementById('f_beli').value,
-    harga_jual: document.getElementById('f_jual').value,
-    stok_tersedia: document.getElementById('f_stok').value,
-    stok_minimum: document.getElementById('f_min').value
+    kode_asli: kodeAsli,
+    kode_barcode: kode,
+    nama_barang: nama,
+    kategori: document.getElementById('f_kat').value.trim() || 'Umum',
+    satuan: document.getElementById('f_sat').value.trim() || 'pcs',
+    harga_beli: Number(document.getElementById('f_beli').value) || 0,
+    harga_jual: Number(document.getElementById('f_jual').value) || 0,
+    stok_tersedia: Number(document.getElementById('f_stok').value) || 0,
+    stok_minimum: Number(document.getElementById('f_min').value) || 5
   };
-  callApi('simpanBarang', item)
-    .then(function(res) {
-      document.getElementById('modalBarang').classList.add('hidden');
-      Swal.fire(res.success ? 'Berhasil' : 'Gagal', res.message || '', res.success ? 'success' : 'error');
-      refreshAll();
-    })
-    .catch(function(err) { Swal.fire('Error', err.message, 'error'); });
+
+  // Update lokal seketika
+  APP_DATA.barang = APP_DATA.barang || [];
+  const target = kodeAsli || kode;
+  const idx = APP_DATA.barang.findIndex(function(b) {
+    return String(b.kode_barcode).trim() === target || String(b.kode_barcode).trim() === kode;
+  });
+  const isEdit = idx >= 0;
+  const newObj = {
+    kode_barcode: item.kode_barcode,
+    nama_barang: item.nama_barang,
+    kategori: item.kategori,
+    satuan: item.satuan,
+    harga_beli: item.harga_beli,
+    harga_jual: item.harga_jual,
+    stok_awal: isEdit ? (APP_DATA.barang[idx].stok_awal || item.stok_tersedia) : item.stok_tersedia,
+    stok_tersedia: item.stok_tersedia,
+    stok_minimum: item.stok_minimum
+  };
+  if (isEdit) {
+    if (kodeAsli && kodeAsli !== kode) delete BARANG_MAP[kodeAsli];
+    APP_DATA.barang[idx] = newObj;
+  } else {
+    APP_DATA.barang.push(newObj);
+  }
+  BARANG_MAP[item.kode_barcode] = newObj;
+  saveLocalCache();
+
+  const q = getSyncQueue();
+  q.push({ id: 'BRG-' + Date.now(), action: 'simpanBarang', payload: item });
+  saveSyncQueue(q);
+  processSyncQueue();
+
+  document.getElementById('modalBarang').classList.add('hidden');
+  renderKategoriChips();
+  renderKasir();
+  renderBarangTable();
+  renderStokMasuk();
+  Swal.fire('Berhasil', isEdit ? 'Barang berhasil diperbarui.' : 'Barang baru berhasil ditambahkan.', 'success');
 }
 
 function hapusBarangUI(kode) {
   Swal.fire({ title: 'Hapus barang?', icon: 'warning', showCancelButton: true, confirmButtonText: 'Hapus' }).then(function(r) {
-    if (r.isConfirmed) callApi('hapusBarang', { kode: kode }).then(function() { refreshAll(); });
+    if (!r.isConfirmed) return;
+    APP_DATA.barang = (APP_DATA.barang || []).filter(function(b) { return String(b.kode_barcode).trim() !== String(kode).trim(); });
+    delete BARANG_MAP[kode];
+    saveLocalCache();
+    const q = getSyncQueue();
+    q.push({ id: 'DEL-' + Date.now(), action: 'hapusBarang', payload: { kode: kode } });
+    saveSyncQueue(q);
+    processSyncQueue();
+    renderKategoriChips();
+    renderKasir();
+    renderBarangTable();
+    renderStokMasuk();
   });
 }
 
