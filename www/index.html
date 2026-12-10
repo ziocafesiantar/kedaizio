@@ -565,10 +565,12 @@
               <i id="f_foto_icon" class="fas fa-image text-slate-400 text-xl"></i>
             </div>
             <div class="flex-1 space-y-1.5">
-              <div class="flex gap-2">
+              <div class="flex flex-wrap gap-1.5">
+                <input type="file" id="f_foto_cam" accept="image/*" capture="environment" class="hidden" onchange="handleFotoUpload(this)">
                 <input type="file" id="f_foto_file" accept="image/*" class="hidden" onchange="handleFotoUpload(this)">
-                <button type="button" onclick="document.getElementById('f_foto_file').click()" class="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-medium"><i class="fas fa-upload mr-1"></i> Pilih / Kamera</button>
-                <button type="button" onclick="clearFotoBarang()" class="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-medium">Hapus</button>
+                <button type="button" onclick="document.getElementById('f_foto_cam').click()" class="px-2.5 py-1.5 bg-blue-600 text-white rounded-lg text-xs font-medium"><i class="fas fa-camera mr-1"></i> Kamera</button>
+                <button type="button" onclick="document.getElementById('f_foto_file').click()" class="px-2.5 py-1.5 bg-slate-800 text-white rounded-lg text-xs font-medium"><i class="fas fa-images mr-1"></i> Galeri</button>
+                <button type="button" onclick="clearFotoBarang()" class="px-2.5 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-medium">Hapus</button>
               </div>
               <input type="text" id="f_foto" oninput="updateFotoPreview(this.value)" placeholder="Atau tempel URL gambar..." class="w-full px-2.5 py-1.5 border rounded-lg text-xs">
             </div>
@@ -1453,6 +1455,8 @@ function updateFotoPreview(src) {
 function clearFotoBarang() {
   document.getElementById('f_foto').value = '';
   document.getElementById('f_foto_file').value = '';
+  const cam = document.getElementById('f_foto_cam');
+  if (cam) cam.value = '';
   updateFotoPreview('');
 }
 
