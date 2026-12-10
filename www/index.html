@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Kedai Zio POS</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
@@ -13,13 +13,16 @@
     * { -webkit-tap-highlight-color: transparent; }
     .scrollbar-thin::-webkit-scrollbar { width: 5px; height: 5px; }
     .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    html, body { overscroll-behavior-y: contain; }
     body { padding-bottom: env(safe-area-inset-bottom); }
+    .safe-top { padding-top: max(0.75rem, env(safe-area-inset-top)); }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col md:flex-row">
 
   <!-- Mobile Top Header -->
-  <header class="md:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow">
+  <header class="md:hidden bg-gradient-to-r from-slate-900 via-slate-900 to-slate-800 text-white px-4 pb-3 safe-top flex items-center justify-between sticky top-0 z-30 shadow-md">
     <div class="flex items-center gap-2.5">
       <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center font-bold text-sm shadow">KZ</div>
       <div>
@@ -99,7 +102,7 @@
         </div>
 
         <div id="kategoriBar" class="flex gap-2 overflow-x-auto pb-2 mb-3 scrollbar-thin"></div>
-        <div id="productGrid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5 md:gap-3 overflow-y-auto pr-1 scrollbar-thin flex-1 content-start"></div>
+        <div id="productGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 md:gap-3 overflow-y-auto pr-1 scrollbar-thin flex-1 content-start"></div>
       </div>
 
       <!-- Desktop & Mobile Drawer Cart -->
@@ -212,11 +215,15 @@
 
     <!-- TAB 3: BARANG & STOK -->
     <section id="tab-barang" class="tab-panel hidden space-y-4">
-      <div class="flex justify-between items-center">
+      <div class="flex flex-wrap justify-between items-center gap-2">
         <h1 class="text-xl md:text-2xl font-bold text-slate-800">Barang & Stok</h1>
-        <button onclick="openModalBarang()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl font-semibold text-sm shadow-sm">
-          <i class="fas fa-plus mr-1"></i> Tambah
+        <button onclick="openModalBarang()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl font-semibold text-sm shadow-sm active:scale-95 transition">
+          <i class="fas fa-plus mr-1"></i> Tambah Barang
         </button>
+      </div>
+      <div class="relative">
+        <i class="fas fa-search absolute left-3.5 top-3 text-slate-400 text-sm"></i>
+        <input type="text" id="searchBarangInput" oninput="renderBarangTable()" placeholder="Cari nama barang, kategori, atau barcode..." class="w-full pl-10 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-sm shadow-sm">
       </div>
       <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
         <table class="w-full text-sm" id="barangTable"></table>
@@ -446,7 +453,7 @@
   </div>
 
   <!-- Mobile Bottom Navigation -->
-  <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-30 grid grid-cols-4 text-[11px]">
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-slate-200 z-30 grid grid-cols-4 text-[11px] shadow-[0_-4px_12px_rgba(0,0,0,0.05)] safe-bottom">
     <button onclick="switchTab('kasir', this)" data-tab="kasir" class="m-nav-btn py-2.5 flex flex-col items-center gap-1 text-blue-600 font-semibold">
       <i class="fas fa-cash-register text-base"></i><span>Kasir</span>
     </button>
@@ -1279,7 +1286,15 @@ function renderDashboard() {
 
 // --- BARANG ---
 function renderBarangTable() {
-  const rows = APP_DATA.barang.map(function(b) {
+  const qEl = document.getElementById('searchBarangInput');
+  const q = qEl ? qEl.value.trim().toLowerCase() : '';
+  const list = (APP_DATA.barang || []).filter(function(b) {
+    if (!q) return true;
+    return (b.nama_barang || '').toLowerCase().includes(q) ||
+      (b.kode_barcode || '').toLowerCase().includes(q) ||
+      (b.kategori || '').toLowerCase().includes(q);
+  });
+  const rows = list.map(function(b) {
     const stCls = b.stok_tersedia <= 0 ? 'bg-red-100 text-red-700' : (b.stok_tersedia <= b.stok_minimum ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700');
     return '<tr class="hover:bg-slate-50">' +
       '<td class="p-3 font-mono text-xs">' + b.kode_barcode + '</td>' +
@@ -1289,8 +1304,10 @@ function renderBarangTable() {
       '<td class="p-3 text-right font-semibold text-blue-600">' + rp(b.harga_jual) + '</td>' +
       '<td class="p-3 text-center"><span class="px-2.5 py-1 rounded-full text-xs font-bold ' + stCls + '">' + b.stok_tersedia + ' ' + b.satuan + '</span></td>' +
       '<td class="p-3 text-center space-x-2">' +
-        '<button onclick="openModalBarang(\'' + b.kode_barcode + '\')" class="text-blue-600 hover:underline text-xs font-semibold">Edit</button>' +
-        '<button onclick="hapusBarangUI(\'' + b.kode_barcode + '\')" class="text-red-600 hover:underline text-xs font-semibold">Hapus</button>' +
+        '<div class="flex items-center justify-center gap-1.5">' +
+          '<button onclick="openModalBarang(\'' + b.kode_barcode + '\')" class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold">Edit</button>' +
+          '<button onclick="hapusBarangUI(\'' + b.kode_barcode + '\')" class="px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-xs font-semibold">Hapus</button>' +
+        '</div>' +
       '</td>' +
     '</tr>';
   }).join('');
