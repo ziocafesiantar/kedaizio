@@ -484,7 +484,7 @@
   </div>
 
   <!-- Modal Scanner Barcode -->
-  <div id="scannerModal" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+  <div id="scannerModal" style="z-index: 60;" class="hidden fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-4">
       <div class="flex justify-between items-center mb-3">
         <h3 class="font-bold text-slate-800">Scan Barcode Barang</h3>
@@ -503,6 +503,7 @@
         <button onclick="document.getElementById('modalBarang').classList.add('hidden')" class="text-xl text-slate-400">&times;</button>
       </div>
       <div class="space-y-3 text-sm">
+        <input type="hidden" id="f_kode_asli">
         <div>
           <label class="block text-slate-600 mb-1">Kode Barcode</label>
           <div class="flex gap-2">
@@ -558,8 +559,90 @@ function rp(n) {
 }
 
 function getApiUrl() {
-  return localStorage.getItem('KEDAI_ZIO_API_URL') || DEFAULT_API_URL;
+  const saved = localStorage.getItem('KEDAI_ZIO_API_URL') || '';
+  if (saved && !saved.endsWith('/dev')) return saved;
+  return DEFAULT_API_URL;
 }
+
+const CACHE_KEY = 'KEDAI_ZIO_CACHE_DATA';
+const QUEUE_KEY = 'KEDAI_ZIO_SYNC_QUEUE';
+let IS_SYNCING = false;
+
+function getSyncQueue() {
+  try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch (e) { return []; }
+}
+
+function saveSyncQueue(q) {
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+  updateSyncBadge();
+}
+
+function saveLocalCache() {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(APP_DATA)); } catch (e) {}
+}
+
+function updateSyncBadge() {
+  const q = getSyncQueue();
+  let txt = 'Terhubung · Tersinkron';
+  if (IS_SYNCING && q.length > 0) txt = 'Menyinkronkan ' + q.length + ' transaksi...';
+  else if (q.length > 0) txt = q.length + ' transaksi antre sinkron';
+  else if (!navigator.onLine) txt = 'Mode Offline (Cache)';
+  const m = document.getElementById('apiStatusMobile');
+  const d = document.getElementById('apiStatusDesktop');
+  if (m) m.innerText = txt;
+  if (d) d.innerText = txt;
+}
+
+function applyLoadedData(data) {
+  if (!data) return;
+  APP_DATA = data;
+  if (data.settings) {
+    APP_SETTINGS = Object.assign({}, APP_SETTINGS, data.settings);
+  }
+  BARANG_MAP = {};
+  (data.barang || []).forEach(function(b) { BARANG_MAP[b.kode_barcode] = b; });
+  applySettings();
+  renderSettingsForm();
+  renderKasir();
+  renderDashboard();
+  renderBarangTable();
+  renderStokMasuk();
+  renderKasbon();
+  renderPengeluaran();
+  renderRiwayat();
+}
+
+function processSyncQueue() {
+  const q = getSyncQueue();
+  if (IS_SYNCING || q.length === 0) {
+    updateSyncBadge();
+    return Promise.resolve();
+  }
+  IS_SYNCING = true;
+  updateSyncBadge();
+  const item = q[0];
+  return callApi(item.action, item.payload)
+    .then(function(res) {
+      if (res && res.success === false && !String(res.message || '').includes('tidak cukup')) {
+        throw new Error(res.message || 'Gagal sinkron');
+      }
+      const latest = getSyncQueue();
+      latest.shift();
+      saveSyncQueue(latest);
+      IS_SYNCING = false;
+      if (latest.length > 0) return processSyncQueue();
+      updateSyncBadge();
+    })
+    .catch(function() {
+      IS_SYNCING = false;
+      updateSyncBadge();
+    });
+}
+
+window.addEventListener('online', function() { processSyncQueue(); });
+setInterval(function() {
+  if (getSyncQueue().length > 0 && navigator.onLine) processSyncQueue();
+}, 15000);
 
 function callApi(action, payload) {
   const apiUrl = getApiUrl();
@@ -606,7 +689,18 @@ window.onload = function() {
     Swal.fire('Atur Koneksi API', 'Masukkan URL Web App Google Apps Script (/exec) Anda di halaman Pengaturan.', 'info');
     return;
   }
-  refreshAll();
+  try {
+    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    if (cached && cached.barang) {
+      applyLoadedData(cached);
+      updateSyncBadge();
+      processSyncQueue().then(function() {
+        if (getSyncQueue().length === 0) refreshAll(true);
+      });
+      return;
+    }
+  } catch (e) {}
+  refreshAll(false);
 };
 
 function switchTab(tabId) {
@@ -647,37 +741,33 @@ function toggleCartMobile(show) {
   }
 }
 
-function refreshAll() {
+function refreshAll(silent) {
   const start = document.getElementById('startDate').value;
   const end = document.getElementById('endDate').value;
   document.getElementById('apiStatusMobile').innerText = 'Menyinkronkan...';
 
-  callApi('getAllData', { startDate: start, endDate: end })
-    .then(function(res) {
-      const data = (res && res.data) ? res.data : res;
-      if (res && res.success === false) throw new Error(res.message || 'Gagal memuat data.');
-      APP_DATA = data;
-      if (data.settings) {
-        APP_SETTINGS = Object.assign({}, APP_SETTINGS, data.settings);
-      }
-      BARANG_MAP = {};
-      data.barang.forEach(function(b) { BARANG_MAP[b.kode_barcode] = b; });
-      document.getElementById('apiStatusMobile').innerText = 'Terhubung ke Google Sheet';
-      document.getElementById('apiStatusDesktop').innerText = 'Terhubung ke Google Sheet';
-      applySettings();
-      renderSettingsForm();
-      renderKasir();
-      renderDashboard();
-      renderBarangTable();
-      renderStokMasuk();
-      renderKasbon();
-      renderPengeluaran();
-      renderRiwayat();
-    })
-    .catch(function(err) {
-      document.getElementById('apiStatusMobile').innerText = 'Koneksi terputus';
-      Swal.fire('Gagal Memuat Data', err.message, 'error');
+  const runFetch = function() {
+    callApi('getAllData', { startDate: start, endDate: end })
+      .then(function(res) {
+        const data = (res && res.data) ? res.data : res;
+        if (res && res.success === false) throw new Error(res.message || 'Gagal memuat data.');
+        applyLoadedData(data);
+        saveLocalCache();
+        updateSyncBadge();
+      })
+      .catch(function(err) {
+        document.getElementById('apiStatusMobile').innerText = 'Mode Offline (Cache)';
+        if (!silent) Swal.fire('Gagal Memuat Data', err.message, 'error');
+      });
+  };
+
+  if (getSyncQueue().length > 0) {
+    processSyncQueue().then(function() {
+      if (getSyncQueue().length === 0) runFetch();
     });
+  } else {
+    runFetch();
+  }
 }
 
 function simpanDanTesApi() {
@@ -949,40 +1039,107 @@ function prosesCheckout() {
   if (metode !== 'Kasbon' && bayar < t.total) return Swal.fire('Pembayaran Kurang', 'Uang diterima kurang dari total.', 'warning');
   if (metode === 'Kasbon' && pelanggan.toLowerCase() === 'umum') return Swal.fire('Nama Pelanggan Wajib', 'Isi nama pelanggan untuk Kasbon.', 'warning');
 
-  Swal.fire({ title: 'Memproses...', allowOutsideClick: false, didOpen: function() { Swal.showLoading(); } });
-  callApi('prosesCheckout', {
-    items: cart, diskon_persen: t.diskon, metode_bayar: metode, bayar: bayar,
-    nama_pelanggan: pelanggan, no_hp: document.getElementById('noHp').value.trim(),
-    catatan: document.getElementById('catatan').value.trim()
-  })
-    .then(function(res) {
-      if (!res.success) return Swal.fire('Gagal', res.message, 'error');
-      cart = [];
-      document.getElementById('uangBayar').value = 0;
-      document.getElementById('diskonPersen').value = 0;
-      document.getElementById('catatan').value = '';
-      toggleCartMobile(false);
-      refreshAll();
+  const now = new Date();
+  const pad = function(n) { return String(n).padStart(2, '0'); };
+  const noInvoice = 'INV-' + String(now.getFullYear()).slice(-2) + pad(now.getMonth() + 1) + pad(now.getDate()) +
+    pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds()) + '-' + Math.floor(10 + Math.random() * 89);
+  const tglStr = pad(now.getDate()) + '/' + pad(now.getMonth() + 1) + '/' + now.getFullYear() + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+  const noHp = document.getElementById('noHp').value.trim();
+  const catatan = document.getElementById('catatan').value.trim();
+  const statusBayar = metode === 'Kasbon' ? 'Belum Lunas' : 'Lunas';
+  const kembalian = metode === 'Kasbon' ? 0 : (bayar - t.total);
 
-      if (APP_SETTINGS.aktifkan_cetak_struk && APP_SETTINGS.auto_cetak_struk) {
-        cetakStrukObj(res.struk);
-        return Swal.fire('Transaksi Berhasil!', 'No. Invoice: ' + res.no_invoice, 'success');
-      }
+  // Cek stok lokal dulu
+  let totalHPPTrx = 0;
+  let totalQtyTrx = 0;
+  const strukItems = [];
+  for (let i = 0; i < cart.length; i++) {
+    const c = cart[i];
+    const b = BARANG_MAP[c.kode_barcode];
+    if (b && b.stok_tersedia < c.qty) {
+      return Swal.fire('Stok Kurang', 'Stok ' + b.nama_barang + ' tersisa ' + b.stok_tersedia, 'warning');
+    }
+    totalQtyTrx += c.qty;
+    totalHPPTrx += (b ? Number(b.harga_beli || 0) : 0) * c.qty;
+    strukItems.push({ nama_barang: c.nama_barang, qty: c.qty, harga_satuan: c.harga_jual, subtotal: c.harga_jual * c.qty });
+  }
 
-      if (APP_SETTINGS.aktifkan_cetak_struk) {
-        Swal.fire({
-          title: 'Transaksi Berhasil!',
-          text: 'No. Invoice: ' + res.no_invoice,
-          icon: 'success',
-          showCancelButton: true,
-          confirmButtonText: 'Cetak Struk',
-          cancelButtonText: 'Transaksi Baru'
-        }).then(function(r) { if (r.isConfirmed) cetakStrukObj(res.struk); });
-      } else {
-        Swal.fire('Transaksi Berhasil!', 'No. Invoice: ' + res.no_invoice, 'success');
-      }
-    })
-    .catch(function(err) { Swal.fire('Error', err.message, 'error'); });
+  // Update stok & riwayat lokal seketika
+  cart.forEach(function(c) {
+    if (BARANG_MAP[c.kode_barcode]) {
+      BARANG_MAP[c.kode_barcode].stok_tersedia = Math.max(0, Number(BARANG_MAP[c.kode_barcode].stok_tersedia) - c.qty);
+    }
+  });
+  APP_DATA.transaksi = APP_DATA.transaksi || [];
+  APP_DATA.transaksi.unshift({
+    no_invoice: noInvoice, tanggal_waktu: tglStr, kasir: APP_SETTINGS.nama_kasir || 'Kasir',
+    metode_bayar: metode, subtotal: t.subtotal, diskon_persen: t.diskon, total_harga: t.total,
+    bayar: bayar, kembalian: kembalian, nama_pelanggan: pelanggan, status_bayar: statusBayar, catatan: catatan
+  });
+  if (metode === 'Kasbon') {
+    APP_DATA.kasbon = APP_DATA.kasbon || [];
+    APP_DATA.kasbon.unshift({
+      id_kasbon: 'KBN-' + noInvoice.slice(4), tanggal: tglStr, nama_pelanggan: pelanggan,
+      no_hp: noHp, no_invoice: noInvoice, jumlah_hutang: t.total, sudah_dibayar: 0,
+      sisa_hutang: t.total, status: 'Belum Lunas', catatan: catatan
+    });
+  }
+  if (APP_DATA.dashboard) {
+    APP_DATA.dashboard.jmlTrx = (APP_DATA.dashboard.jmlTrx || 0) + 1;
+    APP_DATA.dashboard.itemTerjual = (APP_DATA.dashboard.itemTerjual || 0) + totalQtyTrx;
+    APP_DATA.dashboard.pendapatanBersih = (APP_DATA.dashboard.pendapatanBersih || 0) + t.total;
+    APP_DATA.dashboard.totalHPP = (APP_DATA.dashboard.totalHPP || 0) + totalHPPTrx;
+    APP_DATA.dashboard.labaKotor = APP_DATA.dashboard.pendapatanBersih - APP_DATA.dashboard.totalHPP;
+    APP_DATA.dashboard.labaBersih = APP_DATA.dashboard.labaKotor - (APP_DATA.dashboard.totalPengeluaran || 0);
+  }
+  saveLocalCache();
+
+  const payload = {
+    no_invoice: noInvoice, items: cart.slice(), diskon_persen: t.diskon, metode_bayar: metode,
+    bayar: bayar, nama_pelanggan: pelanggan, no_hp: noHp, catatan: catatan
+  };
+  const struk = {
+    no_invoice: noInvoice, tanggal_waktu: tglStr, kasir: APP_SETTINGS.nama_kasir || 'Kasir',
+    nama_pelanggan: pelanggan, metode_bayar: metode, items: strukItems,
+    subtotal: t.subtotal, diskon_persen: t.diskon, total_harga: t.total,
+    bayar: bayar, kembalian: kembalian, status_bayar: statusBayar
+  };
+
+  // Simpan ke antrean & sync di belakang layar
+  const q = getSyncQueue();
+  q.push({ id: noInvoice, action: 'prosesCheckout', payload: payload });
+  saveSyncQueue(q);
+  processSyncQueue();
+
+  // Reset keranjang & render instan
+  cart = [];
+  document.getElementById('uangBayar').value = 0;
+  document.getElementById('diskonPersen').value = 0;
+  document.getElementById('catatan').value = '';
+  toggleCartMobile(false);
+  renderKasir();
+  renderDashboard();
+  renderBarangTable();
+  renderKasbon();
+  renderRiwayat();
+
+  if (APP_SETTINGS.aktifkan_cetak_struk && APP_SETTINGS.auto_cetak_struk) {
+    cetakStrukObj(struk);
+    return Swal.fire('Transaksi Berhasil!', 'No. Invoice: ' + noInvoice, 'success');
+  }
+
+  if (APP_SETTINGS.aktifkan_cetak_struk) {
+    Swal.fire({
+      title: 'Transaksi Berhasil!',
+      text: 'No. Invoice: ' + noInvoice,
+      icon: 'success',
+      showCancelButton: true,
+      confirmButtonText: 'Cetak Struk',
+      cancelButtonText: 'Transaksi Baru'
+    }).then(function(r) { if (r.isConfirmed) cetakStrukObj(struk); });
+  } else {
+    Swal.fire('Transaksi Berhasil!', 'No. Invoice: ' + noInvoice, 'success');
+  }
 }
 
 function cetakStrukObj(s) {
@@ -1146,6 +1303,7 @@ function renderBarangTable() {
 function openModalBarang(kode) {
   const b = kode ? BARANG_MAP[kode] : null;
   document.getElementById('modalBarangTitle').innerText = b ? 'Edit Barang' : 'Tambah Barang';
+  document.getElementById('f_kode_asli').value = b ? b.kode_barcode : '';
   document.getElementById('f_kode').value = b ? b.kode_barcode : '';
   document.getElementById('f_nama').value = b ? b.nama_barang : '';
   document.getElementById('f_kat').value = b ? b.kategori : 'Sembako';
@@ -1159,7 +1317,8 @@ function openModalBarang(kode) {
 
 function submitBarang() {
   const item = {
-    kode_barcode: document.getElementById('f_kode').value,
+    kode_asli: document.getElementById('f_kode_asli').value.trim(),
+    kode_barcode: document.getElementById('f_kode').value.trim(),
     nama_barang: document.getElementById('f_nama').value,
     kategori: document.getElementById('f_kat').value,
     satuan: document.getElementById('f_sat').value,
